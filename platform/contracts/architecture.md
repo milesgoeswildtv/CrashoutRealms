@@ -15,7 +15,7 @@ This document defines implementation boundaries, not game rules. It deliberately
 - New-account linking requires successful destination provisioning before the central link is completed.
 - The browser never receives a destination adapter key or service-role key.
 
-The current central database already has the destination registry, one-time link sessions, and the authenticated start RPC. The central completion gateway is deployed. REALMS remains disabled until its own adapter, ownership proof, provisioning, and launch-token handoff are verified.
+REALMS uses the Network website OIDC flow and provisions a stable destination ID from the verified Network subject. Central game linking is separately gated through the existing claim gateway. See [deployment bindings](../services/README.md).
 
 ## 2. Canonical card catalogue
 
@@ -50,7 +50,7 @@ No card copies are granted from the browser. Every grant is a server-authoritati
 
 **Authority:** REALMS ruleset validator and saved-deck service.
 
-A saved deck is tied to a specific approved format/ruleset version. The service must validate card membership, copy limits, deck size, faction/Realm restrictions, and any other construction rules from the current approved rules documents.
+A synchronized draft belongs to an authenticated REALMS player and has an optimistic revision. A certified match deck is tied to a specific approved format/ruleset version. The service must validate card membership, copy limits, deck size, faction/Realm restrictions, and any other construction rules from the current approved rules documents.
 
 Do not hardcode the retired alpha's deck size, resource split, faction names, starting health, or any other legacy rule into the new platform. The UI may support editing a decklist before rules are locked, but it must not mark a deck legal until the authoritative validator returns a result for a published format.
 
@@ -67,7 +67,7 @@ Do not hardcode the retired alpha's deck size, resource split, faction names, st
 - Bot matches use the same engine and legal-action boundary as human matches.
 - Match results are emitted to Crashout progression only after server verification.
 
-Do not expose the legacy alpha runtime as a production multiplayer authority without a separate engine certification pass.
+The opt-in Formation playtest uses the current Eliteborn Lab engine with server-owned D1 state, private views and an ordered command record. Production matchmaking remains gated on a certified versioned ruleset and catalogue.
 
 ## 6. Store, packs, and economy
 

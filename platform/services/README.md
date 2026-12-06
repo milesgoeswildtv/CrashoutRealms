@@ -1,28 +1,29 @@
-# REALMS platform service boundaries
+# CrashØut Network integration
 
-## Shared identity
+REALMS follows the Network website flow used by Killeя Amøng Us and Shyst. Their identifiers and registered callbacks belong to their own games.
 
-`crashout-identity.js` is the only browser-facing identity adapter. It uses the existing Crashout Supabase project and its publishable key. Supabase Auth owns the session; REALMS does not create a second credential store or copy tokens into custom local storage.
+1. **Log in** opens `/api/auth/network/start` on REALMS.
+2. The server creates a ten-minute browser-bound flow, then redirects to the CrashØut issuer with an authorization code challenge using S256 PKCE, state and nonce.
+3. CrashØut handles account registration, provider sign-in and consent. It returns to `/api/auth/network/callback` on the exact registered HTTPS origin.
+4. REALMS consumes the flow atomically, exchanges the code at CrashØut and checks the returned ID token's signature, issuer, audience, authorized party, lifetime, subject and nonce. The verified subject provisions or resolves the same REALMS player ID on each sign-in.
+5. The browser receives an opaque, secure, HTTP-only session cookie. REALMS stores its hash and renews its server session with CrashØut when the provider token expires. Sign-out revokes the REALMS session. CrashØut manages its own Network session.
 
-The adapter reads the signed-in player's own Crashout profile and the RLS-protected `game_links` row for `game_key = realms`. It can request the central `start_destination_link` handshake, but it does not claim a link is complete until the central registry and server-side adapter have actually completed it.
+The published issuer is `https://qcmfnkuyinhfdxnuvneb.supabase.co/auth/v1`. [OIDC discovery](https://qcmfnkuyinhfdxnuvneb.supabase.co/auth/v1/.well-known/openid-configuration)
 
-## Trusted linking sequence
+## Environment setup
 
-1. User authenticates with the existing Crashout identity.
-2. Browser calls `start_destination_link('realms', 'existing' | 'create')`.
-3. Crashout returns a single-use token, launch URL, and ten-minute expiry only when REALMS is enabled and ready.
-4. REALMS server proves control of the existing destination account or provisions a new destination account.
-5. REALMS server calls the central `complete-destination-link` Edge Function over HTTPS with its destination-specific adapter credential.
-6. The gateway verifies the adapter credential and the database atomically consumes the token and creates `game_links`.
+| Binding | Value |
+| --- | --- |
+| `REALMS_DB` | The D1 database for this deployment, with both migrations applied |
+| `CRASHOUT_OIDC_CLIENT_ID` | A confidential OAuth client registered specifically for REALMS in this environment |
+| `CRASHOUT_OIDC_CLIENT_SECRET` | That client's Cloudflare secret, using `client_secret_basic` |
+| `CRASHOUT_OIDC_REDIRECT_URI` | Exact HTTPS callback registered with CrashØut, ending in `/api/auth/network/callback` |
+| `REALMS_FORMATION_PLAYTEST` | Optional `true` for an authenticated two-player Formation playtest |
+| `CRASHOUT_CLAIM_IDENTITY` | Optional `true` once the central destination claim is approved and ready |
+| `CRASHOUT_REALMS_ADAPTER_KEY` | Dedicated server secret for the central mapping claim |
 
-The browser must never call the completion RPC, hold an adapter credential, or trust a client-supplied Crashout user ID. The central gateway alone holds the Supabase service-role key.
+For the currently configured Pages hostname, the candidate callback is `https://crashoutrealms.pages.dev/api/auth/network/callback`. Verify the intended origin and its registration before setting the binding. Use separate clients and callbacks for staging and production.
 
-## Current hard gate
+The central catalogue and the trusted `game_links` mapping have their own release gate. The website can authenticate and maintain game sessions independently, as the existing Network game website flow does. Enabling the optional claim makes each sign-in call the existing `claim-destination-identity` gateway with the verified ID token, nonce and stable REALMS player ID. That mode requires the `CRASHOUT_OIDC_CLIENT_ID_REALMS` and `CRASHOUT_REALMS_ADAPTER_KEY_SHA256` bindings on the existing central gateway plus a ready REALMS registry entry. Verify that any existing mapping refers to the intended stable player before enabling claims. The REALMS server never receives the central service-role key.
 
-The hosted registry currently reports REALMS as `adapter_required`, disabled, with no launch URL. The hosted project has migrations 0001–0014 and the central completion gateway, but REALMS' own server adapter and ownership/provisioning proof are not yet verified. Therefore the identity adapter is implemented, but link activation remains intentionally unavailable.
-
-The central integration contract does not yet specify how the one-time token is delivered to the destination launch URL. Do not invent a query parameter or silently place the token in a URL until that handoff is agreed and documented.
-
-## Browser configuration
-
-`config.js` contains only the shared project URL and publishable key. These are browser-safe values. Service-role keys, destination adapter secrets, session-signing keys, and any other server credentials must stay in server-side secret stores.
+For hosted verification, complete registration or returning sign-in with a disposable CrashØut player, verify the stable REALMS player ID on a second login, sync and reopen a draft on another device, and check local logout and provider renewal. Verify an authenticated two-player browser match on the isolated playtest environment before rollout.

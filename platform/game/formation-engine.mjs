@@ -19,9 +19,13 @@ function beginTurn(state,side){
   drawToFive(p); p.resource=p.hand.reduce((n,id)=>n+(cardById(id)?.resource||0),0);
   log(state,`${p.name} begins turn ${state.turn} with ${p.resource} resources.`);
 }
-export function createMatch({seed=1,deckA,deckB,realm=null}={}){
-  const rng=makeRng(seed),a=player("you","YOU",deckA||makeDeck(),rng),b=player("bot","RIVAL",deckB||makeDeck(),rng);
-  const state={players:{you:a,bot:b},active:"you",turn:0,phase:"main",winner:null,log:[],entitySeq:0,seed,realm:realm?clone(realm):null};
+export function createMatch({seed=1,deckA,deckB,realm=null,humanOpponent=false,random=null}={}){
+  const rng=random??makeRng(seed),a=player("you","YOU",deckA||makeDeck(),rng),b=player("bot","RIVAL",deckB||makeDeck(),rng);
+  if (humanOpponent) {
+    a.name = "Player 1";
+    b.name = "Player 2";
+  }
+  const state={players:{you:a,bot:b},active:"you",turn:0,phase:"main",winner:null,log:[],entitySeq:0,seed,realm:realm?clone(realm):null,humanOpponent};
   for(let i=0;i<5;i++){draw(a);draw(b);}
   beginTurn(state,"you");
   return state;
@@ -73,9 +77,14 @@ function destroy(owner,unit){owner.board=owner.board.filter(u=>u.entityId!==unit
 export function endTurn(state,side){
   requireTurn(state,side);const p=state.players[side];log(state,`${p.name} ends the turn.`);
   const next=side==="you"?"bot":"you";
-  if(next==="bot"){botTurn(state);}
-  else beginTurn(state,"bot");
+  if (next === "bot" && !state.humanOpponent) botTurn(state);
+  else beginTurn(state, next);
   return state;
+}
+export function concede(state, side) {
+  if (state.winner) throw new Error("The match is over.");
+  state.winner = side === "you" ? "bot" : "you";
+  log(state, `${state.players[side].name} concedes.`);
 }
 function botTurn(state){
   const side="bot",p=state.players.bot,enemy=state.players.you;state.active=side;state.turn++;drawToFive(p);p.resource=p.hand.reduce((n,id)=>n+(cardById(id)?.resource||0),0);log(state,`RIVAL begins turn ${state.turn} with ${p.resource} resources.`);
