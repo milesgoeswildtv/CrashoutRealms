@@ -44,7 +44,7 @@ December 6, 2026. Assessed REALMS main at `7e9e9a4`, Network main at `dcdacf9`, 
 
 - `npm run build` bundled the Pages worker and platform assets.
 - `npm test` passed 31 tests, including the legacy v0.9 regression, Formation rules, draft validation, OAuth fixture exchange, player isolation and two-player D1 match actions. The test database applied both migrations.
-- Headless Chromium verified the guest workshop and local play at 320, 390 and 1440 pixels. Separate authenticated browser contexts exercised the two-player queue, turn exchange, reconnect, concession, and history using signed provider fixtures.
+- Headless Chromium verified the guest workshop and local play at 320, 390 and 1440 pixels. Separate authenticated browser contexts exercised synced draft reload, the two-player queue, turn exchange, reconnect, concession, and history using signed provider fixtures.
 - The owner-only Cloud preview serves the build and returns the expected guest session state. Hosted OAuth, hosted D1 migration and production multiplayer verification remain open.
 
 ## Next owner decisions
