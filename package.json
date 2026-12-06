@@ -10,11 +10,9 @@
     "preview": "node scripts/preview.mjs",
     "test:browser": "node scripts/browser-check.mjs"
   },
-  "dependencies": {
-    "jose": "6.3.0"
-  },
   "devDependencies": {
     "esbuild": "0.28.2",
+    "jose": "6.3.0",
     "miniflare": "4.20260730.0",
     "playwright-core": "1.65.2"
   }

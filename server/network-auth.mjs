@@ -1,4 +1,4 @@
-import { base64url, createRemoteJWKSet, jwtVerify } from "jose";
+import { encodeBase64url, verifyNetworkToken } from "./network-token.mjs";
 import { cookie, json, readCookie, redirect } from "./http.mjs";
 
 export const ISSUER = "https://qcmfnkuyinhfdxnuvneb.supabase.co/auth/v1";
@@ -9,17 +9,15 @@ const SESSION_COOKIE = "__Host-realms-session";
 const FLOW_SECONDS = 600;
 const SESSION_SECONDS = 7 * 24 * 60 * 60;
 const tokenPattern = /^[A-Za-z0-9_-]{43}$/;
-const subjectPattern = /^[a-f0-9]{8}-[a-f0-9]{4}-[1-8][a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i;
 const routes = new Set(["home", "collection", "decks", "play", "store", "profile", "play/online"]);
-const keys = createRemoteJWKSet(new URL(ISSUER + "/.well-known/jwks.json"), { timeoutDuration: 5000 });
 const encoder = new TextEncoder();
 
 function randomToken(size = 32) {
-  return base64url.encode(crypto.getRandomValues(new Uint8Array(size)));
+  return encodeBase64url(crypto.getRandomValues(new Uint8Array(size)));
 }
 
 async function digest(input) {
-  return base64url.encode(new Uint8Array(await crypto.subtle.digest("SHA-256", encoder.encode(input))));
+  return encodeBase64url(new Uint8Array(await crypto.subtle.digest("SHA-256", encoder.encode(input))));
 }
 
 export function enabled(env, url) {
@@ -28,7 +26,7 @@ export function enabled(env, url) {
     && (env.CRASHOUT_CLAIM_IDENTITY !== "true" || env.CRASHOUT_REALMS_ADAPTER_KEY));
 }
 
-export function createAuth(env, { fetcher = fetch, verificationKeys = keys, now = Date.now } = {}) {
+export function createAuth(env, { fetcher = fetch, verificationKey, now = Date.now } = {}) {
   const db = env.REALMS_DB;
   const clientId = env.CRASHOUT_OIDC_CLIENT_ID;
   const callbackUri = env.CRASHOUT_OIDC_REDIRECT_URI;
@@ -55,18 +53,7 @@ export function createAuth(env, { fetcher = fetch, verificationKeys = keys, now 
     return tokens;
   }
 
-  async function verify(token) {
-    const { payload } = await jwtVerify(token, verificationKeys, {
-      issuer: ISSUER, audience: clientId, algorithms: ["ES256", "RS256"],
-      requiredClaims: ["exp", "iat", "sub"], maxTokenAge: "10m", clockTolerance: 10,
-      currentDate: new Date(now())
-    });
-    if (!subjectPattern.test(payload.sub) || (payload.azp !== undefined && payload.azp !== clientId)
-        || (Array.isArray(payload.aud) && payload.aud.length > 1 && payload.azp !== clientId)) {
-      throw new Error("Invalid Network identity.");
-    }
-    return payload;
-  }
+  const verify = token => verifyNetworkToken(token, { issuer: ISSUER, clientId, fetcher, verificationKey, now });
 
   async function start(request, url) {
     if (request.headers.get("Sec-Fetch-Site") === "cross-site") {

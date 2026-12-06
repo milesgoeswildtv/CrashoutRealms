@@ -75,7 +75,7 @@ try {
   };
 
   function call(path, init, fetcher) {
-    return handleRequest(new Request(serverOrigin + path, init), env, { verificationKeys: signing.publicKey, fetcher });
+    return handleRequest(new Request(serverOrigin + path, init), env, { verificationKey: signing.publicKey, fetcher });
   }
 
   async function signInThroughFixture(context, name, subject) {
@@ -86,7 +86,7 @@ try {
       const issuerTime = Math.floor(Date.now() / 1000);
       const token = await new SignJWT({
         iss: ISSUER, aud: clientId, sub: subject, nonce: query.get("nonce"), name, iat: issuerTime, exp: issuerTime + 600
-      }).setProtectedHeader({ alg: "ES256" }).sign(signing.privateKey);
+      }).setProtectedHeader({ alg: "ES256", kid: "fixture" }).sign(signing.privateKey);
       return Response.json({ access_token: "test-only", expires_in: 600, id_token: token });
     });
     const sessionCookie = response.headers.getSetCookie().find(value => value.startsWith("__Host-realms-session="));

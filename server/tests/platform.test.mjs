@@ -1,11 +1,12 @@
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
 import { createHash, randomUUID } from "node:crypto";
-import { generateKeyPair, SignJWT } from "jose";
+import { exportJWK, generateKeyPair, SignJWT } from "jose";
 import { Miniflare } from "miniflare";
 import { migrateDatabase } from "../../scripts/database.mjs";
 import { handleRequest } from "../api.mjs";
 import { CALLBACK, ISSUER } from "../network-auth.mjs";
+import { verifyNetworkToken } from "../network-token.mjs";
 
 const origin = "https://realms.example";
 const subject = "54c770fc-be13-487b-ad7c-aeb7769afb92";
@@ -35,7 +36,7 @@ before(async () => {
 after(async () => { await mf?.dispose(); });
 
 function hit(path, options = {}, fetcher, bindings = env) {
-  return handleRequest(new Request(origin + path, options), bindings, { verificationKeys: signing.publicKey, now, fetcher });
+  return handleRequest(new Request(origin + path, options), bindings, { verificationKey: signing.publicKey, now, fetcher });
 }
 
 function pair(response, name) {
@@ -70,7 +71,7 @@ async function idToken(overrides = {}, key = signing.privateKey) {
   return new SignJWT({
     iss: ISSUER, sub: subject, aud: clientId, iat: now() / 1000, exp: now() / 1000 + 120,
     preferred_username: "REALMS player", ...overrides
-  }).setProtectedHeader({ alg: "ES256" }).sign(key);
+  }).setProtectedHeader({ alg: "ES256", kid: "fixture" }).sign(key);
 }
 
 function network(flow, claims = {}, options = {}) {
@@ -161,7 +162,8 @@ test("rejects invalid nonce, issuer, audience, authorized party, expiration, and
   const invalid = [
     [{ nonce: "wrong" }], [{ aud: "other-client" }], [{ aud: [clientId, "other-client"] }],
     [{ iss: "https://not-network.example" }], [{ azp: "other-client" }],
-    [{ exp: now() / 1000 - 120 }], [{ sub: "fake-id" }],
+    [{ exp: now() / 1000 - 120 }], [{ sub: "fake-id" }], [{ nbf: now() / 1000 + 120 }],
+    [{ iat: now() / 1000 - 900 }], [{ iat: now() / 1000 + 20 }],
     [{}, { key: (await generateKeyPair("ES256")).privateKey }]
   ];
   for (const [claims, options] of invalid) {
@@ -169,6 +171,27 @@ test("rejects invalid nonce, issuer, audience, authorized party, expiration, and
     const response = await callback(flow, {}, network(flow, claims, options));
     assert.equal(response.headers.get("Location"), "/?network=failed#profile");
     assert.equal(pair(response, "__Host-realms-session"), undefined);
+  }
+});
+
+test("verifies ES256 and RS256 using keys fetched from the fixed Network JWKS endpoint", async () => {
+  const rsa = await generateKeyPair("RS256", { extractable: true });
+  for (const [alg, pair] of [["ES256", signing], ["RS256", rsa]]) {
+    const kid = "test-" + alg;
+    const key = { ...await exportJWK(pair.publicKey), kid, alg, use: "sig" };
+    const claims = { iss: ISSUER, sub: subject, aud: clientId, iat: now() / 1000, exp: now() / 1000 + 120 };
+    const token = await new SignJWT(claims).setProtectedHeader({ alg, kid }).sign(pair.privateKey);
+    const fetcher = async (url, request) => {
+      assert.equal(url, ISSUER + "/.well-known/jwks.json");
+      assert.equal(request.redirect, "error");
+      return Response.json({ keys: [key] });
+    };
+    const settings = { issuer: ISSUER, clientId, now, fetcher };
+    assert.equal((await verifyNetworkToken(token, settings)).sub, subject);
+    const unknownKey = await new SignJWT(claims).setProtectedHeader({ alg, kid: "other" }).sign(pair.privateKey);
+    await assert.rejects(verifyNetworkToken(unknownKey, settings), /signing key/);
+    await assert.rejects(verifyNetworkToken(token, { ...settings, fetcher: async () => Response.json({ keys: [key, key] }) }),
+      /signing key/);
   }
 });
 
