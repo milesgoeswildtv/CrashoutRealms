@@ -15,9 +15,9 @@ test("all six platform destinations are declared", () => {
 });
 
 test("unconnected services are presented honestly", () => {
-  assert.match(js, /NOT CONNECTED YET/);
-  assert.match(js, /does not create demo cards, fake ownership, sample currency/);
-  assert.match(js, /retired v0\.9/);
+  assert.match(js, /COLLECTION SERVICE PENDING/);
+  assert.match(js, /ECONOMY CONNECTION PENDING/);
+  assert.match(js, /Match history opens with multiplayer/);
 });
 
 test("platform entry point is mobile responsive and accessible", () => {

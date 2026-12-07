@@ -1,13 +1,12 @@
-import { createClient } from "https://esm.sh/@supabase/supabase-js@2.119.0";
-import { REALMS_CONFIG } from "./config.js";
-import { createCrashoutIdentity } from "./services/crashout-identity.mjs";
+import { getMatchHistory, getSession, signOut } from "./services/realms-api.mjs";
+import { mountOnlineFormation } from "./game/online-formation.js";
 import { renderFormationLab } from "./game/formation-lab.js";
-import { renderDeckWorkshop, getActiveDeck } from "./game/deck-workshop.js";
+import { renderDeckWorkshop, getActiveDeck, setDeckPlayer } from "./game/deck-workshop.js";
 
 const ROUTES = Object.freeze({
   home: { label: "HOME", title: "THE WORLD IS OPENING", description: "Your place in the REALMS universe. Build your collection, shape your decks, and enter the arena as the worlds come online.", state: "FOUNDATION" },
   collection: { label: "COLLECTION", title: "YOUR COLLECTION", description: "Every card you own, every variant you discover, and every Realm you explore will live here.", state: "COLLECTION SERVICE PENDING" },
-  decks: { label: "DECKS", title: "DECK WORKSHOP", description: "Choose a Realm and build a local card-list draft. Server sync and deck legality checks will follow the approved REALMS ruleset.", state: "LOCAL REALM DRAFT AVAILABLE" },
+  decks: { label: "DECKS", title: "DECK WORKSHOP", description: "Build a deck draft and sync it with your CrashØut account.", state: "DECK WORKSHOP" },
   play: { label: "PLAY", title: "ENTER THE ARENA", description: "Bot matches, private challenges, and competitive queues belong here. Matchmaking will only open when the authoritative match service is ready.", state: "MATCH SERVICE NOT CONNECTED" },
   store: { label: "STORE", title: "THE MARKET", description: "Packs, card acquisition, and purchases will use the Crashout economy integration. No prices, currencies, or purchase actions are fabricated in this foundation.", state: "ECONOMY CONNECTION PENDING" },
   profile: { label: "PROFILE", title: "PLAYER PROFILE", description: "Your Crashout identity, player record, progression, match history, and social connections will be presented here.", state: "CRASHOUT IDENTITY NOT CONNECTED" }
@@ -19,18 +18,13 @@ const navLinks = [...document.querySelectorAll("[data-route]")];
 const accountButton = document.querySelector("#account-state");
 const accountDialog = document.querySelector("#account-dialog");
 const authMessage = document.querySelector("#auth-message");
-const loginForm = document.querySelector("#login-form");
-const passwordInput = document.querySelector("#auth-password");
-const emailInput = document.querySelector("#auth-email");
-const authSubmit = document.querySelector("#auth-submit");
-const createToggle = document.querySelector("#create-account");
-const discordButton = document.querySelector("#discord-login");
+const networkLogin = document.querySelector("#network-login");
 const signOutButton = document.querySelector("#sign-out");
-const linkExisting = document.querySelector("#link-existing");
-const linkCreate = document.querySelector("#link-create");
-let identity = null;
-let snapshot = { connected: false, authenticated: false, user: null, profile: null, destination: null, integration: null };
-let accountMode = "signin";
+let session = { loginAvailable: false, player: null };
+let sessionError = false;
+let sessionRevision = 0;
+let unmountOnline = null;
+const onlineRoute = () => location.hash === "#play/online";
 
 function currentRoute() {
   const route = location.hash.replace(/^#\/?/, "").split("/")[0];
@@ -49,8 +43,8 @@ function homeView() {
   <div class="section-head"><div><div class="eyebrow">YOUR WORLD</div><h2>THE PLAYER HUB</h2></div><p>ELITEBORN FORMATION LAB · PLAYABLE TEST BUILD</p></div>
   <section class="grid" aria-label="REALMS destinations">
     ${tile("▤","COLLECTION","Browse owned cards and discover the full catalogue.","SERVICE PENDING",true)}
-    ${tile("▱","DECK WORKSHOP","Create and validate decks against the live ruleset.","RULES PENDING",true)}
-    ${tile("⚔","THE ARENA","Play the Eliteborn Formation Lab against a scripted rival. Multiplayer is a separate release gate.","FORMATION LAB LIVE",true)}
+    ${tile("▱","DECK WORKSHOP","Build and sync card-list drafts.","DECK WORKSHOP")}
+    ${tile("⚔","THE ARENA","Play the Eliteborn Formation Lab against a scripted rival.","FORMATION LAB LIVE",true)}
   </section>
   <div class="section-head"><div><div class="eyebrow">COMING ONLINE</div><h2>THE REST OF THE WORLD</h2></div></div>
   <section class="grid" aria-label="More platform services">
@@ -58,40 +52,77 @@ function homeView() {
     ${tile("◎","PLAYER RECORD","Profile, progression, match history, and social identity.","IDENTITY SERVICE",true)}
     ${tile("⌘","REALM ATLAS","Explore the five worlds and their current inhabitants.","CANON IN PROGRESS",true)}
   </section>
-  <div class="notice"><strong>Build integrity:</strong> this platform uses the shared Crashout identity. The retired v0.9 playtest is isolated; no old card definitions or rules are presented as current canon.</div>`;
+  <div class="notice">Sign in through CrashØut Network to sync your deck drafts across devices.</div>`;
 }
 function routeView(route) {
   if (route === "home") return homeView();
-  if (route === "play") return `<div id="formation-lab-root"></div>`;
+  if (route === "play") {
+    if (!onlineRoute()) return '<div id="formation-lab-root"></div>';
+    if (session.playtest && session.player) return '<div id="online-formation"></div>';
+    return `<h1 class="page-title">ONLINE FORMATION LAB</h1><p class="page-lead">${session.playtest
+      ? 'Log in with CrashØut Network to join the playtest.'
+      : 'The online Formation playtest is unavailable on this deployment.'}</p>
+      ${session.playtest ? '<a class="primary-button" href="/api/auth/network/start?return=play%2Fonline">LOG IN</a>' : ""}
+      <p><a href="#play">Open the local Formation Lab</a></p>`;
+  }
   if (route === "decks") return `<div id="deck-workshop-root"></div>`;
   const item = ROUTES[route];
-  if (route === "profile" && snapshot.authenticated) {
-    const name = snapshot.profile?.display_name || snapshot.profile?.username || "Crashout player";
-    const playerId = snapshot.profile?.player_id || "Player ID provisioning pending";
-    const linked = snapshot.destination?.linked;
-    const integration = snapshot.integration;
-    return `<div class="eyebrow">REALMS / PROFILE</div><h1 class="page-title">${escapeHtml(name)}</h1>
-      <p class="page-lead">Your REALMS destination profile is backed by your existing Crashout identity. The account is not duplicated.</p>
-      <section class="profile-grid">
-        <article class="profile-card"><span class="eyebrow">CRASHOUT PLAYER ID</span><strong>${escapeHtml(playerId)}</strong><small>${escapeHtml(snapshot.user?.email || "Email not shared")}</small></article>
-        <article class="profile-card"><span class="eyebrow">REALMS ACCOUNT LINK</span><strong>${linked ? "LINKED" : "NOT LINKED"}</strong><small>${linked ? "Destination account verified by Crashout." : "The REALMS adapter is not enabled yet."}</small></article>
-      </section>
-      <div class="notice"><strong>Identity boundary:</strong> Crashout owns your login. REALMS will own its game data and stable destination player ID after the trusted link handshake is complete.</div>`;
+  if (route === "profile") {
+    if (!session.player) {
+      return `<h1 class="page-title">PLAYER PROFILE</h1><p class="page-lead">${session.loginAvailable ? "Log in with CrashØut Network to view your profile." : "CrashØut Network sign-in is unavailable on this deployment."}</p>
+        ${session.loginAvailable ? '<a class="primary-button" href="/api/auth/network/start?return=profile">LOG IN</a>' : ""}`;
+    }
+    return `<h1 class="page-title">${escapeHtml(session.player.displayName)}</h1>
+      <section class="profile-grid"><article class="profile-card"><span class="eyebrow">REALMS PLAYER ID</span>
+        <strong>${escapeHtml(session.player.id)}</strong><small>Signed in with CrashØut Network</small></article></section>
+      <p class="page-lead">Find your synced drafts in <a href="#decks">Deck Workshop</a>.</p>
+      ${session.playtest ? '<section id="match-history" class="notice"><h2>FORMATION PLAYTEST HISTORY</h2><p>Loading matches…</p></section>'
+        : '<p class="page-lead">Match history opens with multiplayer.</p>'}`;
   }
   return `<div class="eyebrow">REALMS / ${item.label}</div><h1 class="page-title">${item.title}</h1>
     <p class="page-lead">${item.description}</p>
-    <section class="empty-panel" aria-label="Service status"><h2>NOT CONNECTED YET</h2>
-      <p>This section becomes active when its real service, data contract, and QA are in place. This screen does not create demo cards, fake ownership, sample currency, or pretend match results.</p>
-      <span class="state">${item.state}</span></section>`;
+    <p class="notice">${item.state}</p>`;
 }
 function escapeHtml(value) {
   return String(value).replace(/[&<>"']/g, character => ({ "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;" })[character]);
 }
+async function renderMatchHistory(section) {
+  const details = section.querySelector("p");
+  try {
+    const history = await getMatchHistory();
+    if (!history.length) { details.textContent = "No completed playtest matches."; return; }
+    const entries = document.createElement("ul");
+    const date = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" });
+    for (const match of history) {
+      const item = document.createElement("li");
+      item.textContent = (match.result === "win" ? "Victory" : "Defeat") + " · " + date.format(match.finishedAt);
+      entries.append(item);
+    }
+    details.replaceWith(entries);
+  } catch (error) {
+    details.textContent = error.message;
+  }
+}
 function render() {
+  unmountOnline?.();
+  unmountOnline = null;
   const route = currentRoute(), item = ROUTES[route];
   sectionLabel.textContent = item.label;
   view.innerHTML = routeView(route);
-  if (route === "play") renderFormationLab(getActiveDeck());
+  if (route === "play" && !onlineRoute()) {
+    renderFormationLab(getActiveDeck());
+    if (session.playtest) {
+      const link = document.createElement("a");
+      link.href = "#play/online";
+      link.className = "primary-button online-entry";
+      link.textContent = "PLAY ONLINE FORMATION LAB";
+      view.prepend(link);
+    }
+  }
+  const online = view.querySelector("#online-formation");
+  if (online) unmountOnline = mountOnlineFormation(online);
+  const history = view.querySelector("#match-history");
+  if (history) void renderMatchHistory(history);
   if (route === "decks") renderDeckWorkshop();
   navLinks.forEach(link => {
     if (link.dataset.route === route) link.setAttribute("aria-current", "page");
@@ -104,103 +135,78 @@ function setMessage(message, kind = "info") {
   authMessage.dataset.kind = kind;
 }
 function updateAccountUI() {
-  const integrationState = snapshot.integration?.integration_state || "unavailable";
-  const stateLabels = { ready: "READY", adapter_required: "ADAPTER REQUIRED", disabled: "DISABLED", maintenance: "MAINTENANCE" };
-  document.querySelector("#identity-status").textContent = snapshot.integration?.enabled ? "REALMS ADAPTER READY" : `REALMS ${stateLabels[integrationState] || "REGISTRY UNAVAILABLE"}`;
-  const linkStatus = document.querySelector("#link-status");
-  if (linkStatus) linkStatus.textContent = snapshot.integration?.enabled ? "The central registry is ready; link activation still requires the verified browser handoff." : "Crashout currently lists REALMS as unavailable. Linking remains disabled until the adapter is verified.";
-  document.querySelector("#identity-status").dataset.state = snapshot.integration?.enabled ? "ready" : "pending";
-  if (!snapshot.authenticated) {
-    accountButton.innerHTML = '<span class="avatar">?</span><span><b>Crashout account</b><small>Sign in to continue</small></span><i>↗</i>';
-    signOutButton.hidden = true;
-    loginForm.hidden = false;
-    discordButton.hidden = false;
-    createToggle.hidden = false;
-    linkExisting.disabled = true;
-    linkCreate.disabled = true;
-    return;
-  }
-  const name = snapshot.profile?.display_name || snapshot.profile?.username || "Crashout player";
-  accountButton.innerHTML = `<span class="avatar">${escapeHtml(name.slice(0,1).toUpperCase())}</span><span><b>${escapeHtml(name)}</b><small>Crashout identity connected</small></span><i>↗</i>`;
-  signOutButton.hidden = false;
-  loginForm.hidden = true;
-  discordButton.hidden = true;
-  createToggle.hidden = true;
-  const canLink = snapshot.authenticated && snapshot.integration?.enabled === true && snapshot.integration?.integration_state === "ready" && !snapshot.destination?.linked;
-  linkExisting.disabled = !canLink;
-  linkCreate.disabled = !canLink;
-  linkExisting.textContent = snapshot.destination?.linked ? "REALMS ACCOUNT LINKED" : "LINK EXISTING REALMS ACCOUNT";
-  linkCreate.textContent = snapshot.destination?.linked ? "REALMS ACCOUNT LINKED" : "CREATE + LINK REALMS ACCOUNT";
+  const status = document.querySelector("#identity-status");
+  status.textContent = sessionError ? "CRASHØUT NETWORK UNREACHABLE" : session.loginAvailable ? "CRASHØUT NETWORK SIGN-IN" : "SIGN-IN UNAVAILABLE";
+  status.dataset.state = session.loginAvailable ? "ready" : "pending";
+  networkLogin.hidden = !session.loginAvailable || Boolean(session.player);
+  networkLogin.href = "/api/auth/network/start?return=" + encodeURIComponent(onlineRoute() ? "play/online" : currentRoute());
+  signOutButton.hidden = !session.player;
+
+  const name = session.player?.displayName;
+  accountButton.querySelector(".avatar").textContent = name?.slice(0, 1).toUpperCase() || "?";
+  accountButton.querySelector("b").textContent = name || "Log in";
+  accountButton.querySelector("small").textContent = name ? "CrashØut Network" : "CrashØut account";
 }
-function setBusy(busy) {
-  [authSubmit, discordButton, createToggle, signOutButton].forEach(button => { if (button) button.disabled = busy; });
-}
+
 async function refreshIdentity() {
-  snapshot = await identity.getSnapshot();
-  updateAccountUI();
-  render();
-}
-function openAccount() {
-  if (typeof accountDialog.showModal === "function") accountDialog.showModal();
-  else accountDialog.setAttribute("open", "");
-}
-accountButton.addEventListener("click", openAccount);
-loginForm.addEventListener("submit", async event => {
-  event.preventDefault();
-  setBusy(true);
+  const revision = ++sessionRevision;
   try {
-    if (accountMode === "signup") {
-      const result = await identity.createCrashoutAccount(emailInput.value, passwordInput.value);
-      setMessage(result.user?.identities?.length === 0 ? "Check your email to confirm your Crashout account." : "Crashout account created.", "success");
-    } else {
-      await identity.signInWithPassword(emailInput.value, passwordInput.value);
-      setMessage("Crashout identity connected.", "success");
-    }
-    passwordInput.value = "";
-    await refreshIdentity();
-    if (snapshot.authenticated) loginForm.hidden = true;
-  } catch (error) {
-    setMessage(error.message || "Could not connect to Crashout.", "error");
-  } finally { setBusy(false); }
-});
-discordButton.addEventListener("click", async () => {
-  setBusy(true);
-  try { await identity.signInWithDiscord(); }
-  catch (error) { setMessage(error.message || "Discord sign-in could not start.", "error"); setBusy(false); }
-});
-createToggle.addEventListener("click", () => {
-  accountMode = accountMode === "signin" ? "signup" : "signin";
-  authSubmit.textContent = accountMode === "signup" ? "CREATE CRASHOUT ACCOUNT" : "SIGN IN";
-  createToggle.textContent = accountMode === "signup" ? "I ALREADY HAVE AN ACCOUNT" : "CREATE A CRASHOUT ACCOUNT";
-  setMessage(accountMode === "signup" ? "This creates a central Crashout account—not a separate REALMS login." : "Use the same account you use across Crashout.");
+    const next = await getSession();
+    if (revision !== sessionRevision) return;
+    const playerChanged = next.player?.id !== session.player?.id;
+    const playtestChanged = next.playtest !== session.playtest;
+    session = next;
+    setDeckPlayer(next.player?.id ?? null);
+    sessionError = false;
+    if (currentRoute() === "profile" || (playerChanged && currentRoute() === "decks")
+        || (currentRoute() === "play" && (playtestChanged || (onlineRoute() && playerChanged)))) render();
+  } catch {
+    if (revision !== sessionRevision) return;
+    sessionError = true;
+  }
+  updateAccountUI();
+}
+
+accountButton.addEventListener("click", () => {
+  setMessage(session.player ? "Your REALMS session is active." : session.loginAvailable
+    ? "Log in or create an account on CrashØut Network."
+    : "CrashØut Network sign-in is unavailable on this deployment.");
+  accountDialog.showModal();
 });
 signOutButton.addEventListener("click", async () => {
-  setBusy(true);
-  try { await identity.signOut(); await refreshIdentity(); setMessage("Signed out of Crashout."); }
-  catch (error) { setMessage(error.message || "Sign-out failed.", "error"); }
-  finally { setBusy(false); }
-});
-for (const button of [linkExisting, linkCreate]) button.addEventListener("click", () => {
-  setMessage("REALMS account linking is safely disabled until its server adapter and launch handoff pass verification.", "info");
+  signOutButton.disabled = true;
+  try {
+    await signOut();
+    await refreshIdentity();
+    setMessage("Signed out of REALMS.");
+  } catch {
+    setMessage("Sign-out failed. Try again.", "error");
+  } finally {
+    signOutButton.disabled = false;
+  }
 });
 document.querySelector("#close-account").addEventListener("click", () => accountDialog.close());
-window.addEventListener("hashchange", render);
+window.addEventListener("hashchange", () => { render(); updateAccountUI(); });
+window.addEventListener("pageshow", event => { if (event.persisted) void refreshIdentity(); });
+window.addEventListener("focus", refreshIdentity);
 
+const initialUrl = new URL(location.href);
+const networkResult = initialUrl.searchParams.get("network");
+if (networkResult) {
+  initialUrl.searchParams.delete("network");
+  history.replaceState(null, "", initialUrl);
+}
 if (!location.hash) history.replaceState(null, "", "#home");
 render();
+updateAccountUI();
+void refreshIdentity();
 
-try {
-  const supabase = createClient(REALMS_CONFIG.crashoutUrl, REALMS_CONFIG.crashoutPublishableKey, {
-    auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true }
-  });
-  identity = createCrashoutIdentity(supabase, { destinationKey: REALMS_CONFIG.destinationKey, redirectTo: REALMS_CONFIG.authRedirectTo });
-  await refreshIdentity();
-  identity.subscribe(next => { snapshot = next; updateAccountUI(); render(); });
-  updateAccountUI();
-} catch (error) {
-  document.querySelector("#identity-status").textContent = "CRASHOUT AUTH SERVICE UNAVAILABLE";
-  document.querySelector("#identity-status").dataset.state = "error";
-  setMessage(error.message || "Could not initialize the shared Crashout identity service.", "error");
+const loginFeedback = {
+  expired: "Your sign-in request expired. Start again from REALMS.",
+  cancelled: "CrashØut Network sign-in was cancelled.",
+  failed: "CrashØut Network could not complete sign-in. Try again."
+};
+if (Object.hasOwn(loginFeedback, networkResult)) {
+  accountDialog.showModal();
+  setMessage(loginFeedback[networkResult], "error");
 }
-
-export { ROUTES, currentRoute, routeView, tile };

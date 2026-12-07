@@ -1,32 +1,28 @@
-name: REALMS Platform Shell
+name: REALMS Platform
 
 on:
   pull_request:
-    paths:
-      - "platform/**"
-      - ".github/workflows/realms-platform-shell.yml"
   workflow_dispatch:
   push:
     branches: [main, "platform/**"]
-    paths:
-      - "platform/**"
-      - ".github/workflows/realms-platform-shell.yml"
 
 jobs:
-  shell:
+  platform:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - name: Syntax checks
+          cache: npm
+      - run: npm ci
+      - name: Runtime syntax checks
         run: |
+          node --check src-v09/cards.js
+          node --check src-v09/game.js
           node --check platform/app.js
-          node --check platform/game/eliteborn-catalogue.mjs
-          node --check platform/game/formation-engine.mjs
+          node --check platform/game/deck-workshop.js
           node --check platform/game/formation-lab.js
-          node --check platform/config.js
-          node --check platform/services/crashout-identity.mjs
-      - name: Platform regression tests
-        run: node --test platform/tests/*.test.cjs platform/tests/*.test.mjs
+          node --check platform/game/online-formation.js
+      - run: npm run build
+      - run: npm test

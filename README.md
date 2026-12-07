@@ -1,8 +1,8 @@
-# REALMS — iPhone Playable Alpha
+# REALMS
 
-This repository contains the mobile-first playable REALMS alpha.
+See the [platform documentation](platform/README.md) for the current deck workshop, identity service, Formation playtest, and deployment setup. The root entry point contains the separate mobile-first v0.9 alpha.
 
-## Play on iPhone
+## Install the root alpha on iPhone
 
 Once GitHub Pages is enabled for the repository, open the Pages URL in Safari, then use **Share → Add to Home Screen**. REALMS launches in standalone mode like an app.
 
@@ -16,9 +16,9 @@ No TestFlight, App Store account, npm, build process, server, database, or nativ
 - Five 30-card faction decks
 - Both faction passives for every faction
 - All five Realms
-- v0.7 five-card hand / +1 +2 resource economy
+- Five-card hand / +1 +2 resource economy
 - Alternating Placement and Combat
-- Living Geodes Pressure / Crack / Kimberlite / Fracture
+- Living Geodes Prism recipes, attachments, and Crack
 - Continuum Sequence / Skip Ahead / Loop Back
 - Harvest growth / sacrifice systems
 - Moondemons Bloodthirst / Frenzied

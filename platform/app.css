@@ -98,3 +98,14 @@
 .card-library-filters{display:grid;grid-template-columns:minmax(0,1fr) 145px 145px;gap:8px;margin:10px 0}
 .card-library-filters input,.card-library-filters select{min-width:0;min-height:38px;padding:8px 10px;background:#11140f;border:1px solid #424a35;color:var(--text);font:inherit;font-size:10px}
 @media(max-width:620px){.card-library-filters{grid-template-columns:1fr 1fr}.card-library-filters input{grid-column:1/-1}}
+
+a.primary-button{display:inline-flex;width:auto;justify-content:center;text-decoration:none}
+.account-dialog a.primary-button{display:flex}
+.profile-card strong{overflow-wrap:anywhere}
+.workshop-card-actions button:disabled{opacity:.5;cursor:not-allowed}
+.deck-validation{color:var(--muted);font-size:.8rem;line-height:1.5}
+.deck-validation ul{margin:0;padding-inline-start:1.2rem;color:#e49a7d}
+.online-entry{margin-bottom:1rem}
+#online-formation .lab-log{margin-top:1rem}
+#online-formation .hand-row{margin-top:1rem}
+#online-formation .mat-side-caption{overflow-wrap:anywhere;text-align:right}

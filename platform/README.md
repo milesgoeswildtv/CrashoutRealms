@@ -1,61 +1,34 @@
-# REALMS Platform Foundation
+# REALMS platform
 
-This is a separate, mobile-first platform entry point. It does not replace the legacy alpha at the repository root and does not modify the gameplay engine.
+The platform has six destinations, a local Formation Lab, a Realm-aware Deck Workshop, CrashØut Network sign-in and a REALMS profile. An optional online Formation playtest uses the same tested Formation engine and a D1-backed match service.
 
-## Current scope
+The root PWA remains the v0.9 playtest. Its card data and Realm rules are historical references for the platform. See the [development takeover](../docs/REALMS_TAKEOVER.md) for the current architecture, rollout plan and canon decisions.
 
-- Responsive platform shell with desktop rail and mobile bottom navigation.
-- Home hub and explicit destinations for Collection, Decks, Play, Store, and Profile.
-- Shared Crashout identity adapter using the existing Supabase Auth project.
-- Discord OAuth and email/password sign-in to the same Crashout account; no second credential store.
-- RLS-scoped reads of the signed-in player's Crashout profile and REALMS account link.
-- A guarded destination-link request boundary that only accepts the central trusted handshake.
-- Honest unavailable states until each real service is connected.
-- No fabricated collection ownership, wallet balances, prices, multiplayer results, or player identity. The Formation Lab is an explicitly labeled local test harness, not an account-backed ranked match.
-- Realm-aware Deck Workshop with all five canonical Realm/faction pairings, local card-list drafts, and an honest catalogue-availability boundary.
-- No dependency on the retired v0.9 faction names or gameplay data.
+## Run and verify
 
-## Run locally
+Use Node 22 or newer.
 
-Serve the `platform/` directory over HTTP(S); opening the HTML file directly is not supported because the app uses native ES modules. The browser loads the pinned Supabase JS 2.119.0 client from esm.sh. The public project URL and publishable key are in `config.js`; these are public browser configuration, never server credentials.
+```sh
+npm ci
+npm run build
+npm test
+npm run preview
+```
 
-## Crashout Auth redirect setup
+Use `npm run test:browser` while the preview is running. Set `CHROMIUM_PATH` to a compatible Chromium executable if it is installed outside `/usr/bin/chromium`. The browser check uses signed Network fixtures and an isolated D1 database for authenticated paths. The preview's guest mode supports local drafts and the local Formation Lab.
 
-Before testing OAuth on a new preview or production hostname, add that exact HTTPS callback origin/path to the existing Crashout Supabase Auth URL Configuration allowlist. The Discord provider remains owned by Crashout. Do not create another OAuth application or copy provider secrets into REALMS.
+## Decks and play
 
-## Hosting
+Choose a Realm to create a deck draft. The checked-in library contains 30 Eliteborn cards. Four other Realm catalogues still need approved card sources. The workshop applies four copies per standard Unit and one per Special or Legendary. Match certification needs a published format.
 
-For a separate Cloudflare Pages project, set the build output directory to `platform` and leave the build command empty. Do not change the existing production deployment until the new entry point has passed owner-reviewed browser QA.
+Signed-in players can sync several drafts, reopen them on a second device, and load the latest version if a concurrent edit wins. A guest draft stays in browser storage until the player explicitly syncs it. The local Formation Lab can load a valid Eliteborn draft or use a preset deck.
 
-## Identity and destination linking
+The online Formation playtest is opt-in for a configured environment. Players queue with preset Eliteborn decks, reconnect to the active match, and can see completed results in Profile. The server owns card order, hand visibility, turn processing and terminal results. The playtest uses the local Formation rules and current printed catalogue. Card-specific effects, Realm progression, collection ownership, ranked play, and the production match format need further work.
 
-The identity adapter reads the authenticated player's own `profiles` and `game_links` rows under the existing RLS policies. It never accepts a user ID from the browser as proof of identity.
+## Deployment
 
-The hosted Crashout project currently has migrations 0001–0014, including the trusted destination-link gateway. REALMS is still registered as `adapter_required`, disabled, and has no launch URL. The destination server adapter, stable player-ID provisioning, existing-account ownership proof, and launch-token handoff are not yet verified. The UI therefore leaves account-link actions disabled.
+The existing Cloudflare Pages project builds from the repository root. Its current settings serve `platform/`. The repository's `functions/api/[[path]].js` entry point supports that layout. The production build also emits an advanced-mode Pages bundle in `dist/`. A deployment using that bundle sets the Pages build command to `npm run build` and the output directory to `dist`.
 
-See [services/README.md](services/README.md) for the full trusted-link sequence and security boundaries.
+Configure a separate D1 database per environment. Apply [the platform migration](../migrations/0001_platform.sql) and [Formation playtest migration](../migrations/0002_formation_playtest.sql) in order and bind the database as `REALMS_DB`. Use the database attached to the deployment environment when verifying migrations and data.
 
-## Playable vertical slice
-
-Open Play → Formation Lab. The lab uses the 20 approved Eliteborn Unit definitions and 10 Formation definitions from the latest Eliteborn FRESH(2) source. It implements the locked Formation rules: exact Force requirements, sum of current STR and current HP, one Formation position, one damage recipient, and simultaneous component death when Formation HP reaches zero. The Formation card remains attached until the Formation breaks.
-
-The lab intentionally does not claim to be the final match ruleset. Its 20 starting HP, six Unit positions, resource-from-hand test economy, simplified attack loop, and scripted opponent are test harness parameters. The complete secondary card text, Formation on-play/start/end/break effects, the open component-text ruling, and the shared cross-faction match rules are not implemented here. The battle mat now presents six Unit positions per player, Deck counts, expandable Graveyards, resource totals, and a deck-bound Realm / Stage panel. The Deck Workshop lets a player select one of the five canonical Realm/faction pairings and save a local deck draft in browser storage. The checked-in card catalogue currently contains Eliteborn definitions only, so card browsing is enabled for Upper Strata and other faction catalogues are explicitly marked pending rather than substituted. Deck size, copy limits, and legality remain unvalidated until the current shared rules are locked. The selected deck Realm is carried into the local match state and displayed on the battle mat. Stage names, effects, and advancement thresholds remain unconfigured pending approved rules. Realm cards are not part of the deck or card zones.
-
-## Integration gates
-
-1. Confirm the current five Realm/faction canon and approved shared rules.
-2. Complete the REALMS server adapter and token handoff with the Crashout gateway.
-3. Verify new-account provisioning and existing-account ownership proof.
-4. Confirm the destination launch URL and enable REALMS only after end-to-end QA.
-5. Define and migrate only against the existing approved Supabase schema.
-6. Add authoritative collection, deck, pack, and match APIs.
-7. Add a server-authoritative match session service before enabling live play.
-8. Replace unavailable states only when the underlying service is implemented and tested.
-
-## Guardrails
-
-- The root `index.html` and `src-v09/` are legacy playtest artifacts, not current platform authority.
-- `studio/` and historical visual-studio work must not seed current card data without a fresh canon check.
-- The platform currently includes the Eliteborn test catalogue only; it is not the complete 150-card cross-faction catalogue.
-- Never expose the Supabase service-role key or any destination adapter secret to browser code.
-- Never enable the REALMS destination registry entry until its adapter passes the full release gate.
+See the [CrashØut Network setup](services/README.md) for the exact OAuth callback and server bindings. Enable live settings only after browser verification on the target origin.

@@ -1,0 +1,19 @@
+{
+  "name": "crashout-realms",
+  "private": true,
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "test": "node --test platform/tests/*.test.cjs platform/tests/*.test.mjs server/tests/*.test.mjs tests/*.test.js",
+    "preview": "node scripts/preview.mjs",
+    "test:browser": "node scripts/browser-check.mjs"
+  },
+  "devDependencies": {
+    "esbuild": "0.28.2",
+    "jose": "6.3.0",
+    "miniflare": "4.20260730.0",
+    "playwright-core": "1.65.2"
+  }
+}
